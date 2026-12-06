@@ -486,7 +486,7 @@
 <script>
 "use strict";
 /* ============================================================
-   Tally 7.00 (localStorage保存・完全オフライン)
+   Tally 7.01 (localStorage保存・完全オフライン)
    ============================================================ */
 const KEY = "kakeibo:v1";  /* 歴史的名称のままが正。変更=全データ孤立。リポジトリ改名(tally)とは無関係の内部ID——絶対に触らない */
 const EXPENSE_CATS = ["消費","娯楽","承認","立替","遊技経費"];  /* 承認=事前承認済みの特別支出。予算バー対象外(承認プロセス自体が統制)。立替=v5.69(isAdv参照) */
@@ -1150,13 +1150,25 @@ const mjBackSet = (o, v) => { const k=mjBackKind({feeBackUnit:v}); if(k==="per")
 const mjBackCopy = (o, src) => { mjBackSet(o, mjBackKind(src)); const w=String((src && src.feeBackWho)||"").trim(); if(w) o.feeBackWho=w; else delete o.feeBackWho; };
 /* バックを数えるゲームの数(1ゲーム = 半荘数・同卓 = feeBackN。固定・なしは 0)。feeBackN は締めた時に表から数えて入れる数で、記録の画面で直せる */
 const mjBackGames = m => { const k=mjBackKind(m); return k==="per" ? mjHanchan(m) : (k==="with" ? Math.max(0, num(m.feeBackN)) : 0); };
-const mjFeeBack = m => m.category!=="free" ? 0 : (mjBackKind(m)==="fixed" ? num(m.feeBack) : num(m.feeBack)*mjBackGames(m));   /* なし は mjBackGames が 0 */
+/* v7.01【ほかのバック】(ユーザー 12/06「1ゲームごとのバックとは別に、イベントとか何かしらのバックが発生する時もあるので入れられるように」)。
+   記録に `backs:[{id,name,amount}]` を持つ(名前は空でもよい・何本でも)。上の種類(なし・1ゲーム・固定・同卓)とは別に足す=「なし」でも数える。
+   扱いはゲーム代バックと同じ(ゲーム代の払い戻し=最終収支に足す・麻雀のみ収支には入れない。金額で入れる形では回収の中)。
+   ルール・卓の設定には持たない(その記録だけ)。**backs の無い記録(前からの記録)は 0 = 金額は動かない**。
+   バックの額を読むのは mjFeeBack の1か所(= mjBackMain + mjBackMore)。内訳の行だけが2つを別々に読む */
+const mjBackRows = m => ((m && m.backs) || []).filter(b=>b && num(b.amount));   /* 額の入っている行だけ(内訳の行・畳んだ行) */
+const mjBackMore = m => (!m || m.category!=="free") ? 0 : mjBackRows(m).reduce((a,b)=>a+num(b.amount),0);
+const mjBackLabel = b => { const nm=String((b && b.name)||"").trim(); return nm ? "バック("+esc(nm)+")" : "ほかのバック"; };   /* 内訳の行の名前(2つの形の結果で同じ字) */
+const mjBackMain = m => m.category!=="free" ? 0 : (mjBackKind(m)==="fixed" ? num(m.feeBack) : num(m.feeBack)*mjBackGames(m));   /* なし は mjBackGames が 0 */
+const mjFeeBack = m => mjBackMain(m) + mjBackMore(m);
 /* v6.83: バックの種類のチップ(記録の画面と卓の設定で、同じ並び・同じ字) */
 const MJ_BACK_KINDS=[["none","なし"],["per","1ゲーム"],["fixed","固定"],["with","同卓"]];
 const MJ_BACK_INFO="<b>1ゲーム</b>: ゲームの数 × 額。<br><b>固定</b>: ゲームの数に関係なく、1回だけその額。<br>"+
   "<b>同卓</b>: 選んだ人が座っていたゲームだけ数えます(交代や卓移動でいなかったゲームは数えません)。<br>"+
   "<b>なし</b>: 数えません。額と人は覚えたままなので、また付いたら押すだけで戻ります。<br><br>"+
   "店とルールを選ぶと、前の記録の種類・人・額が戻ります。締めた記録には、その人と同卓したゲームの数が入ります(記録の画面で直せます。収支だけ記録では、手で入れます)。";
+/* v7.01: 記録の画面のバックの ⓘ にだけ足す(卓の設定には「ほかのバック」が無いので) */
+const MJ_BACK_MORE_INFO="<br><br><b>ほかのバック</b>: イベントなど、上とは別にもらったバックを足します(名前は空でもかまいません。何本でも)。上の種類が「なし」でも数えます。"+
+  "ゲーム代バックと同じ扱いです(最終収支に足します。麻雀のみ収支には入れません)。この記録だけの物で、ルールには覚えません。";
 const mjScoreYen = m => Math.round(fnum(m.score)*fnum(m.scoreRate));
 const mjChipYen = m => Math.round(fnum(m.chips)*fnum(m.chipRate));
 /* v5.65: **金額で入れる卓**(ユーザー設計)。雀荘は「チップを買って最後に換金」。
@@ -1358,7 +1370,7 @@ function moveMonth(d){ UI.m += d;
 /* ============================================================
    レンダリング
    ============================================================ */
-const APP_VERSION = "7.00";
+const APP_VERSION = "7.01";
 let _renderLoc = "";
 let RENDER_PREV_SCREEN = null;
 /* v6.71(総点検 C8。ユーザー 11/14 22:09「返事待ちは貴方のオススメで良いですよ」= 勧めは「開いた記録から戻った時だけ、元の位置に戻す」)。
@@ -10500,7 +10512,7 @@ function mjPlayerToggle(m, nm){
   m.players=pl.concat([nm]); return true;
 }
 /* ゲーム代の設定が1つでも入っているか(v6.83: バックが「なし」なら、額が残っていても入っていない扱い) */
-const mjFeeSet = m => !!(num(m.baseFee) || num(m.topBonus) || (mjBackKind(m)!=="none" && num(m.feeBack)) || num(m.drinkFee));
+const mjFeeSet = m => !!(num(m.baseFee) || num(m.topBonus) || (mjBackKind(m)!=="none" && num(m.feeBack)) || num(m.drinkFee) || mjBackMore(m));   /* v7.01: ほかのバックも */
 /* v6.83: 同卓のバックで、同卓したゲームの数をまだ入れていない、写しの無い記録(収支だけ記録)。数を入れる欄が見えるように、ゲーム代を畳まない */
 const mjBackNeedN = m => mjBackKind(m)==="with" && !mjHasLog(m) && num(m.feeBack)>0 && String(m.feeBackN==null?"":m.feeBackN).trim()==="";
 /* ゲーム代の欄を開いて出すか。押した時の状態は、開いている下書き(UI.mjDraft の中身そのもの)にだけ効く=記録を開き直すと、また既定の形
@@ -10514,7 +10526,7 @@ function mjFeeOpen(m){
 function mjFeeLine(m){
   const bk=mjBackKind(m), who=String(m.feeBackWho||"").trim();   /* v6.83: 同卓は「(誰と同卓)」・なし は出さない */
   const fp=[num(m.baseFee)?"基本 "+num(m.baseFee):"", num(m.topBonus)?"トップ賞 "+num(m.topBonus):"",
-    (bk!=="none" && num(m.feeBack))?"バック "+num(m.feeBack)+(bk==="fixed"?"(固定)":(bk==="with"?"("+(who?esc(who)+"と":"")+"同卓)":"")):"", num(m.drinkFee)?"ドリンク "+num(m.drinkFee):""].filter(Boolean);   /* v6.79: 1ゲームごとのバックは「(1ゲーム)」を付けない(基本・トップ賞と同じ。字が長くなり幅 402 でも2行になったので)。固定の時だけ「(固定)」 */
+    (bk!=="none" && num(m.feeBack))?"バック "+num(m.feeBack)+(bk==="fixed"?"(固定)":(bk==="with"?"("+(who?esc(who)+"と":"")+"同卓)":"")):"", num(m.drinkFee)?"ドリンク "+num(m.drinkFee):"", mjBackMore(m)?"ほかのバック "+mjBackMore(m):""].filter(Boolean);   /* v7.01: ほかのバック(額の合計)。v6.79: 1ゲームごとのバックは「(1ゲーム)」を付けない(基本・トップ賞と同じ。字が長くなり幅 402 でも2行になったので)。固定の時だけ「(固定)」 */
   return fp.length ? fp.map(x=>'<span class="nw">'+x+'</span>').join(" ・ ") : "設定なし";
 }
 /* v6.83: 記録の画面のバックの欄(ゲーム代の枠の下の1段)。
@@ -10525,12 +10537,11 @@ function mjFeeLine(m){
 function mjBackFieldHtml(m){
   const bk=mjBackKind(m), who=String(m.feeBackWho||"").trim();
   let h='<div id="mj-back" style="margin-top:12px">'+
-    '<div style="position:relative"><div class="muted" style="font-size:11px;margin-bottom:2px">バック'+infoBtn(MJ_BACK_INFO)+'</div>'+
+    '<div style="position:relative"><div class="muted" style="font-size:11px;margin-bottom:2px">バック'+infoBtn(MJ_BACK_INFO+MJ_BACK_MORE_INFO)+'</div>'+
     '<span class="row" style="position:absolute;right:0;top:-3px;gap:3px">'+
     MJ_BACK_KINDS.map(([v,l])=>'<button class="chip'+(bk===v?" sel":"")+'" style="padding:1px 6px;font-size:11px;line-height:1.3" data-a="mjbackunit" data-v="'+v+'">'+l+'</button>').join("")+
     '</span></div>';
-  if(bk==="none") return h+'</div>';
-  h+='<input class="input sm mono r" type="number" inputmode="numeric" value="'+esc(m.feeBack)+'" data-in="mjf" data-v="feeBack">';
+  if(bk!=="none") h+='<input class="input sm mono r" type="number" inputmode="numeric" value="'+esc(m.feeBack)+'" data-in="mjf" data-v="feeBack">';
   if(bk==="with"){
     let list=[];
     (m.players||[]).concat(mjlSetupCands()).forEach(nm=>{ nm=String(nm==null?"":nm).trim(); if(nm && nm!=="自分" && !mjlIsX(nm) && list.indexOf(nm)<0) list.push(nm); });
@@ -10543,6 +10554,14 @@ function mjBackFieldHtml(m){
       '<span class="muted" style="font-size:11px">'+(who ? esc(who)+'と同卓したゲーム' : '同卓したゲーム')+'</span>'+
       '<input class="input sm mono r" type="number" inputmode="numeric" placeholder="0" value="'+esc(m.feeBackN==null?"":String(m.feeBackN))+'" style="width:96px;flex-shrink:0" data-in="mjf" data-v="feeBackN"></div>';
   }
+  /* v7.01: ほかのバック(イベントなど)。種類が「なし」でも出す。行 = 名前(空でもよい)・額・×。足すのは小さいボタン(高さ 30px) */
+  (m.backs||[]).forEach(b=>{
+    h+='<div class="row" style="gap:6px;margin-top:8px" data-brow="'+esc(b.id)+'">'+
+      '<input class="input sm" placeholder="名前(イベントなど)" value="'+esc(b.name||"")+'" style="flex:1.2" data-in="mjbname" data-v="'+esc(b.id)+'">'+
+      '<input class="input sm mono r" type="number" inputmode="numeric" placeholder="額" value="'+esc(b.amount==null?"":b.amount)+'" style="flex:1;min-width:70px" data-in="mjbamount" data-v="'+esc(b.id)+'">'+
+      '<button class="xbtn" data-a="mjbdel" data-v="'+esc(b.id)+'">×</button></div>';
+  });
+  h+='<button class="btn dash" id="mj-badd" style="padding:6px 12px;margin-top:8px" data-a="mjbadd">＋ ほかのバック</button>';
   return h+'</div>';
 }
 /* v6.79【半荘の記録を「＋ 麻雀」にまとめる】(ユーザー 11/15 18:07「更に言えば半荘の記録という入り口を消してセッションの麻雀の中に統合しても良い /
@@ -10999,6 +11018,7 @@ function mjSummary(m){
           if(bk==="fixed"){ if(num(m.feeBack)) h += sub("バック(固定)", num(m.feeBack)); }   /* v6.16 */
           /* v6.83: 同卓は、その人と同卓したゲームの数で(「(誰と同卓)」を付ける)・なし は出さない(mjBackGames が 0) */
           else if(num(m.feeBack)&&bn) h += sub("バック "+num(m.feeBack)+"×"+bn+"ゲーム"+(bk==="with" ? (who ? "("+esc(who)+"と同卓)" : "(同卓)") : ""), num(m.feeBack)*bn); }
+        mjBackRows(m).forEach(b=>{ h += sub(mjBackLabel(b), num(b.amount)); });   /* v7.01: ほかのバックは1本ずつ */
       }
     }
     }   /* v5.74: _hasCash */
@@ -11031,7 +11051,8 @@ function mjSummary(m){
     '<span class="mono '+clsPM(mjRaw(m))+'" style="font-weight:700">'+signYen(mjRaw(m))+'</span></div>';
   h += srow("ゲーム代", -mjGameFee(m));
   /* v5.47: **バックはゲーム代の直後**。麻雀のみ収支には入れない */
-  if(mjFeeBack(m)) h += srow("ゲーム代バック", mjFeeBack(m));
+  if(mjBackMain(m)) h += srow("ゲーム代バック", mjBackMain(m));
+  if(m.category==="free") mjBackRows(m).forEach(b=>{ h += srow(mjBackLabel(b), num(b.amount)); });   /* v7.01: ほかのバックは1本ずつ(ゲーム代バックの行は、種類の分だけ) */
   if(mjExpTotal(m)) h += srow("経費", -mjExpTotal(m));
   h += '<div style="height:1px;background:var(--line);margin:8px 0"></div>';
   h += srow("最終収支(家計簿へ連携)", mjFinal(m), true);
@@ -11065,6 +11086,13 @@ function bindMj(){
         if(kind==="mjxstore") x.store=el.value;
         else if(kind==="mjxitem"){ x.item=el.value; delete x.label; }
         else x.amount=el.value;
+        refreshMj();
+      }
+      /* v7.01: ほかのバック(名前・額) */
+      else if(kind==="mjbname"||kind==="mjbamount"){
+        const b = (m.backs||[]).find(e=>String(e.id)===String(v));
+        if(!b) return;
+        if(kind==="mjbname") b.name=el.value; else b.amount=el.value;
         refreshMj();
       }
       /* v5.45: 卓の外(もらう分)。経費と同じ形だが**符号の向きが逆**(プラスがもらう) */
@@ -11137,6 +11165,9 @@ function bindMj(){
       /* v6.83: 同卓のバックの人。写しを持つ記録なら、その人と同卓したゲームの数を表から数え直す(持たない記録は、数はそのまま=手で入れる) */
       else if(a==="mjbackwho"){ const nm=String(v==null?"":v).trim(); if(!nm) return;
         m.feeBackWho=nm; if(mjHasLog(m)) m.feeBackN=String(mjBackRecN(m)); render(); }
+      /* v7.01: ほかのバックの行を足す・消す。足した後も、ゲーム代を畳まない(足した行が見えるように) */
+      else if(a==="mjbadd"){ m.backs=(m.backs||[]).concat([{id:uid(), name:"", amount:""}]); UI.mjFeeOpen={d:m, open:true}; render(); }
+      else if(a==="mjbdel"){ m.backs=(m.backs||[]).filter(b=>String(b.id)!==String(v)); if(!m.backs.length) delete m.backs; UI.mjFeeOpen={d:m, open:true}; render(); }
       else if(a==="mjsign"){
         const cur=String(m[v]||"");
         m[v] = cur.startsWith("-") ? cur.slice(1) : "-"+cur;
@@ -11250,6 +11281,8 @@ function saveMj(){
   const rc = mjRankCount(cleaned);
   cleaned.ranks = (cleaned.ranks||["","","",""]).slice(0,4).map((x,i)=> i<rc ? x : "");
   cleaned.players = (cleaned.players||[]).map(p=>(p||"").trim()).filter(Boolean).slice(0,5);
+  /* v7.01: ほかのバックの、名前も額も無い行は外す(1本も無ければ、入れ物ごと=前からの記録と同じ形) */
+  if(cleaned.backs){ cleaned.backs=cleaned.backs.filter(b=>b && (String(b.name||"").trim() || num(b.amount))); if(!cleaned.backs.length) delete cleaned.backs; }
   if(UI.mjIsNew) S.mjSessions.push(cleaned);
   else S.mjSessions = S.mjSessions.map(x=>x.id===m.id?cleaned:x);
   if(fnum(cleaned.scoreRate)) S.rates.mjScore = cleaned.scoreRate;
