@@ -486,7 +486,7 @@
 <script>
 "use strict";
 /* ============================================================
-   Tally 6.98 (localStorage保存・完全オフライン)
+   Tally 6.99 (localStorage保存・完全オフライン)
    ============================================================ */
 const KEY = "kakeibo:v1";  /* 歴史的名称のままが正。変更=全データ孤立。リポジトリ改名(tally)とは無関係の内部ID——絶対に触らない */
 const EXPENSE_CATS = ["消費","娯楽","承認","立替","遊技経費"];  /* 承認=事前承認済みの特別支出。予算バー対象外(承認プロセス自体が統制)。立替=v5.69(isAdv参照) */
@@ -1206,6 +1206,9 @@ const mjRaw = m => mjIsCash(m) ? (mjCashNet(m) + mjGameFee(m) - mjFeeBack(m) + m
 /* 家計簿へ行く数字。金額の卓は**回収−投資−経費**——素点を知らなくても確定する(v6.76: 印のある記録は + 卓の外) */
 const mjFinal = m => mjIsCash(m) ? (mjCashNet(m) + mjCashExt(m) - mjExpTotal(m))
                                  : (mjBreakdown(m) - mjGameFee(m) + mjFeeBack(m) - mjExpTotal(m));
+/* v6.99: 最終収支のうち、**店での精算に入っていない分**(卓の外の行 + ゲーム代バック)。「分けて入れる」で置き場を選んだ時の、はじめの額に使う(gspAction)。
+   金額で入れる形は、バックは回収の中(mjRaw が差額から引いている)なので、卓の外を足す記録(mjCashExt)の分だけ */
+const mjOutside = m => mjIsCash(m) ? mjCashExt(m) : (mjExtraTotal(m) + mjFeeBack(m));
 /* v6.76: 前からある記録を、直す画面で開く時の下書き(写し)。付けても金額が変わらない時だけ印(extAdd)を付ける:
    素点の形(卓の外は前から足している)・金額で入れる形で、卓の外に金額が1つも無い。**開いただけ・保存しただけでは、どの記録の金額も動かない**。
    金額で入れる形で、卓の外に金額のある記録は、印を付けない(付けると、その金額が最終収支に足されて、前の金額が動く) */
@@ -1355,7 +1358,7 @@ function moveMonth(d){ UI.m += d;
 /* ============================================================
    レンダリング
    ============================================================ */
-const APP_VERSION = "6.98";
+const APP_VERSION = "6.99";
 let _renderLoc = "";
 let RENDER_PREV_SCREEN = null;
 /* v6.71(総点検 C8。ユーザー 11/14 22:09「返事待ちは貴方のオススメで良いですよ」= 勧めは「開いた記録から戻った時だけ、元の位置に戻す」)。
@@ -2643,13 +2646,9 @@ function viewMjLog(){
   /* 精算——**スコアは消去法**。実際にやり取りした額を入れると残りがスコア分。
      v6.17: 一番下へ(ユーザー: 精算額は1回しか入れない) */
   settleH+='<div class="card" style="margin-bottom:12px">'+
-    '<div class="fxl">店での精算'+infoBtn("お店と最後にやり取りしたお金を入れます(もらったら＋、払ったら−)。<br><br>差し馬・馬身・ゲーム代バックのように、<b>お店の精算とは別にやり取りするお金は入れません</b>。それらは下の「卓の外」で足し、<b>最終収支 = 店での精算 + 卓の外</b> になります。<br><br>店での精算から、ゲーム代・トップ賞・ドリンク代・チップなど内訳が分かる分を差し引いて、残りを<b>スコアの分</b>として逆算します。スコアを自分で計算して入れる必要はありません。")+'</div>'+
-    '<div class="row" style="gap:6px">'+
-    '<button class="btn'+(String(L.settle||"").charAt(0)==="-"?' sel':'')+'" style="width:46px;padding:10px 0;font-size:15px;font-weight:700'+
-      (String(L.settle||"").charAt(0)==="-"?';color:var(--red);border-color:var(--red)':'')+'" data-ml="ssign">'+
-      (String(L.settle||"").charAt(0)==="-"?'−':'+')+'</button>'+
-    '<input class="input mono r" type="number" inputmode="numeric" id="mjl-settle" placeholder="0" value="'+esc(String(L.settle||"").replace(/^-/,""))+'" style="flex:1">'+
-    '</div>'+
+    '<div class="fxl">店での精算'+infoBtn("お店と最後にやり取りしたお金を入れます(もらったら＋、払ったら−)。<br><br>差し馬・馬身・ゲーム代バックのように、<b>お店の精算とは別にやり取りするお金は入れません</b>。それらは下の「卓の外」で足し、<b>最終収支 = 店での精算 + 卓の外</b> になります。<br><br>店での精算から、ゲーム代・トップ賞・ドリンク代・チップなど内訳が分かる分を差し引いて、残りを<b>スコアの分</b>として逆算します。スコアを自分で計算して入れる必要はありません。<br><br><b>出した・戻った</b>: チップを買うお店では、出したお金の合計(買い足した分も足して)と、最後に戻ってきたお金を入れると、<b>戻った − 出した</b> を上の欄に入れます。上の欄を自分で打った時・符号を変えた時は、出した・戻ったは空に戻ります。")+'</div>'+
+    '<div class="row" id="mjl-srow" style="gap:6px">'+mjlSettleRowHtml()+'</div>'+   /* v6.99: 行の中身は関数に(出した・戻ったを打った時、ここだけ書き換える) */
+    mjlCashRowHtml()+
     '<div id="mjl-brk">'+mjlBreakdownHtml()+'</div>'+   /* v5.90: 打つたびにここだけ書き換える */
     '</div>';
   /* v5.42【バグ修正】**締めるボタンをカードの外に出す**(ユーザー指摘: 押せない)。
@@ -2693,12 +2692,44 @@ function viewMjLog(){
      何か記録がある時だけ出す。押すと確かめてから、半荘・チップ・飛び・精算・差し馬を消す(メンバーと単価は残す)。
      v6.17: 一番上の集計カードをやめたので一番下へ(危険な操作は定位置に置かない・v4.40)。
      チップ・飛びはOFFで隠れていても数が残っていれば出す(消せないものを残さない) */
-  const resetH=(t.n||num(L.chip)||num(L.tobi)||String(L.settle||"").trim()!=="")
-    ? '<div style="text-align:right;margin:-4px 2px 12px"><button class="navbtn" style="color:var(--muted);font-size:11px;text-decoration:underline" data-ml="reset">この卓の記録をリセット</button></div>'
-    : '';
+  /* v6.99: **席を決めた卓なら、いつも出す**(ユーザー 12/06: 間違って卓を立てたら、1ゲーム適当に記録しないとリセットできない)。
+     v6.98 までは、着順・チップ・飛び・精算のどれかがある時だけ出していた。席を決めただけの卓も「打っている卓」(mjlBusy)で、
+     ほかに消す道が無かった。この画面は、席が決まっている時しか出ない(決まっていなければ、上で席を聞く画面を返している) */
+  const resetH='<div style="text-align:right;margin:-4px 2px 12px"><button class="navbtn" style="color:var(--muted);font-size:11px;text-decoration:underline" data-ml="reset">この卓の記録をリセット</button></div>';
   return h+histH+seatH+vsH+settleH+resetH;
 }
 
+/* v6.99【店での精算を、出した額と戻った額から入れる】(ユーザー 12/06: フリーはチップを買うので、出した額と換金の額から毎回収支を考えるのが面倒)。
+   ・精算の欄(符号のボタン + 額)の下に「出した」「戻った」の欄。打つと、**戻った − 出した** を S.mjLog.settle に入れる(両方空なら、精算も空)。
+     0 も精算(出した分がそのまま戻った)。打っている間は画面を描き直さない(テンキーが閉じる)=精算の行・内訳・下バーだけ書き換える(mjlSettlePaint)
+   ・**精算の元は1つ**: 精算の欄を自分で打った・符号を変えた時は、出した・戻ったを空にする(2つの数が食い違ったまま残らない)
+   ・出した・戻った(S.mjLog.paid・got)は、打っている卓の間だけ持つ。リセット・締めて保存した後は消す。締めた記録には写さない(精算の額だけ=今までどおり) */
+const MJL_CASH=["paid","got"];
+function mjlCashSettle(){   /* 出した・戻ったから出した精算の字("" = どちらも空) */
+  const L=S.mjLog||{}, p=String(L.paid||"").trim(), g=String(L.got||"").trim();
+  return (p==="" && g==="") ? "" : String(num(g)-num(p));
+}
+function mjlCashDrop(){ MJL_CASH.forEach(k=>{ delete S.mjLog[k]; }); }   /* 呼ぶ所は、どれも S.mjLog を作った後 */
+/* 精算の行の中身(符号のボタン + 額の欄)。字は v6.98 までと同じ */
+function mjlSettleRowHtml(){
+  const L=S.mjLog||{};
+  return '<button class="btn'+(String(L.settle||"").charAt(0)==="-"?' sel':'')+'" style="width:46px;padding:10px 0;font-size:15px;font-weight:700'+
+      (String(L.settle||"").charAt(0)==="-"?';color:var(--red);border-color:var(--red)':'')+'" data-ml="ssign">'+
+      (String(L.settle||"").charAt(0)==="-"?'−':'+')+'</button>'+
+    '<input class="input mono r" type="number" inputmode="numeric" id="mjl-settle" placeholder="0" value="'+esc(String(L.settle||"").replace(/^-/,""))+'" style="flex:1">';
+}
+function mjlCashRowHtml(){
+  const L=S.mjLog||{};
+  const cell=(k,lab)=>'<label class="row" style="flex:1;gap:6px"><span class="muted" style="font-size:12px">'+lab+'</span>'+
+    '<input class="input sm mono r" type="number" inputmode="numeric" id="mjl-'+k+'" placeholder="0" value="'+esc(String(L[k]||""))+'" style="flex:1"></label>';
+  return '<div class="row" id="mjl-cash" style="gap:10px;margin-top:8px">'+cell("paid","出した")+cell("got","戻った")+'</div>';
+}
+/* 精算が変わった時に、欄を描き直さずに書き換える所: 内訳と下バー(v5.90)。row=true なら精算の行も(出した・戻ったを打った時。行を入れ替えたので、押す所を結び直す) */
+function mjlSettlePaint(row){
+  if(row){ const r=document.getElementById("mjl-srow"); if(r){ r.innerHTML=mjlSettleRowHtml(); bindMjLog(); } }
+  const bk=document.getElementById("mjl-brk"); if(bk) bk.innerHTML=mjlBreakdownHtml();
+  refreshSubnav();
+}
 function bindMjLog(){
   const f=UI.mjlForm||(UI.mjlForm={rank:0, uma:0});
   /* v5.26の教訓: **`oninput`で`render()`を呼ばない**(テンキーが閉じる)。値を持つだけ。
@@ -2710,14 +2741,23 @@ function bindMjLog(){
     const neg=String(S.mjLog.settle||"").trim().charAt(0)==="-";
     const abs=String(e.target.value||"").replace(/^-/,"");
     S.mjLog.settle = abs==="" ? "" : ((neg?"-":"")+abs);
+    mjlCashDrop(); MJL_CASH.forEach(k=>{ const c=document.getElementById("mjl-"+k); if(c) c.value=""; });   /* v6.99: 自分で打ったら、出した・戻ったは空に(欄の字も) */
     save();
     /* v5.90【修正】**打った精算を下バーと内訳に反映する**(ユーザー報告: この状態だと締められない。入り直すと締められる)。
        この欄は打つたびに描き直さない(キーボードが閉じる)ため、v5.89まで**下バーは精算が空だった時の「記録する」のまま**、
        内訳も出なかった。画面を開き直すと描き直されるので締められた、が症状の正体。
        欄には触らず、内訳の入れ物と下バーだけを書き換える */
-    const bk=document.getElementById("mjl-brk"); if(bk) bk.innerHTML=mjlBreakdownHtml();
-    refreshSubnav();
+    mjlSettlePaint(false);   /* v6.99: 内訳と下バー(中身は v5.90 と同じ) */
   };
+  /* v6.99: 出した・戻った。数字だけを持ち、精算を出し直す */
+  MJL_CASH.forEach(k=>{ const el=document.getElementById("mjl-"+k); if(el) el.oninput=e=>{
+    S.mjLog=S.mjLog||{};
+    const v=String(e.target.value||"").replace(/[^0-9]/g,"");
+    if(v==="") delete S.mjLog[k]; else S.mjLog[k]=v;
+    S.mjLog.settle=mjlCashSettle();
+    save();
+    mjlSettlePaint(true);
+  }; });
   document.querySelectorAll("[data-ml]").forEach(el=>{
     el.onclick=()=>{
       const a=el.dataset.ml, v=el.dataset.v;
@@ -2732,6 +2772,7 @@ function bindMjLog(){
       if(a==="ssign"){
         const cur=String(S.mjLog.settle||"");
         S.mjLog.settle = cur.trim().charAt(0)==="-" ? cur.replace(/^-/,"") : ("-"+cur.replace(/^-/,""));
+        mjlCashDrop();   /* v6.99: 符号を自分で変えたら、出した・戻ったは空に */
         save(); render(); return;
       }
       /* v5.77: **リセット**。確かめてから、この卓の記録だけを消す(メンバーと単価は残す) */
@@ -2739,6 +2780,7 @@ function bindMjLog(){
         const t0=mjLogTotals();
         if(!confirm("この卓の記録を消して、最初からにしますか?\n\n消えるもの: "+t0.n+"ゲームの着順・チップ・飛び・精算・差し馬と馬身の選択・席\n残るもの: 単価と設定\n\n消した後は、最初に席を聞きます。")) return;
         delete S.mjLog.rows; delete S.mjLog.chip; delete S.mjLog.tobi; delete S.mjLog.settle; delete S.mjLog.sa; delete S.mjLog.um; delete S.mjLog.pendEv;
+        mjlCashDrop();   /* v6.99: 出した・戻ったも */
         /* v6.32: **席も外す**(ユーザー: リセットしたら席順を最初に聞いて欲しい・毎回中途半端に情報が残っているのが気になる)。
            v6.31までは「メンバーは残す」で、前の卓の人が座ったまま残っていた。人の名前は消さずに、席を聞く時の名前のボタンに使う
            (ここで mjlPrune すると、座っていない人として全部消えてしまう)。席を決めた時に人の一覧は作り直す */
@@ -8729,14 +8771,22 @@ function gspHtml(sess, fin){
   if(list.length){
     h+='<div class="row" style="justify-content:flex-end;align-items:center;margin:2px 0 12px">'+
        '<span class="muted" id="gsp-rest" style="font-size:12px">'+gspRestHtml(sess, fin)+'</span>'+
-       infoBtn("1回の稼働の勝ち負けを、複数の<b>置き場</b>に分けて入れる機能です。置き場は、軍資金(遊技専用に分けて管理しているお金)を、口座・現金・相手ごとなどに分けて持つ場所です。精算が後日になる相手がいる時に使います。<br><br>「＋ 分けて入れる」で置き場(相手の名前で作った置き場など)を選び、金額を入れます。<br><b>＋</b> = 相手に貸している(後でもらう予定)<br><b>−</b> = 相手に借りている(後で払う予定)<br><br>分けた分を引いた<b>残り</b>は、上で選んだ置き場に自動で入ります。合計は必ずこの稼働の最終収支と一致します。精算が済んだら、軍資金の画面で置き場のあいだを移動すれば0に戻ります。")+'</div>';
+       infoBtn("1回の稼働の勝ち負けを、複数の<b>置き場</b>に分けて入れる機能です。置き場は、軍資金(遊技専用に分けて管理しているお金)を、口座・現金・相手ごとなどに分けて持つ場所です。精算が後日になる相手がいる時に使います。<br><br>「＋ 分けて入れる」で置き場(相手の名前で作った置き場など)を選び、金額を入れます。<br><b>＋</b> = 相手に貸している(後でもらう予定)<br><b>−</b> = 相手に借りている(後で払う予定)<br><br>分けた分を引いた<b>残り</b>は、上で選んだ置き場に自動で入ります。合計は必ずこの稼働の最終収支と一致します。精算が済んだら、軍資金の画面で置き場のあいだを移動すれば0に戻ります。<br><br>麻雀の記録では、置き場を選ぶと、<b>店での精算に入っていない分</b>(差し馬・馬身・ゲーム代バックの合計から、もう分けた分を引いた残り)がはじめから入ります。残りが無い時は空です。違う時は打ち直してください。")+'</div>';
   }
   return h;
 }
 /* クリック操作。処理したら true(呼び側で再描画) */
-function gspAction(sess, a, v){
+/* v6.99: out = 店での精算に入っていない分(麻雀の記録が渡す=mjOutside。パチスロは渡さない)。置き場を選んだ時、**out から、もう分けた分を引いた残り**を
+   はじめの額に入れる(ユーザー 12/06: 分けて入れるを押したら、店の精算額以外の金額が入るように)。
+   入れるのは、残りが out と同じ向きの時だけ(まだ分けていない分がある)。out が無い・分けきった・分けすぎた時は、今までどおり空 */
+function gspFirst(sess, out){
+  const o=num(out), y=o - gspList(sess).reduce((q,x)=>q+gspVal(x),0);   /* num = 整数(数でなければ 0) */
+  return (o>0 && y>0) || (o<0 && y<0) ? y : 0;
+}
+function gspAction(sess, a, v, out){
   if(a==="gspadd"){ UI.gspPick=!UI.gspPick; return true; }
-  if(a==="gsppick"){ sess.splits=gspList(sess).concat([{bwal:String(v), amt:"", neg:false}]); UI.gspPick=false; return true; }
+  if(a==="gsppick"){ const y=gspFirst(sess, out);
+    sess.splits=gspList(sess).concat([{bwal:String(v), amt:(y ? String(Math.abs(y)) : ""), neg:y<0}]); UI.gspPick=false; return true; }
   if(a==="gspdel"){ const i=num(v); sess.splits=gspList(sess).filter((_,k)=>k!==i); return true; }
   /* v5.91: 卓の外の額をそのまま分け先に(符号も引き継ぐ: 相手に借りた分は−) */
   if(a==="gspquick"){ const p=String(v).split("|"), y=num(p[1]);
@@ -11170,7 +11220,7 @@ function bindMj(){
       }
       /* v5.74: 主の置き場を選び直したら、同じ置き場の分け先は外す(主と分け先を兼ねない) */
       else if(a==="mjbwal"){ UI.mjDraft.bwal=String(v); UI.mjDraft.splits=gspList(UI.mjDraft).filter(x=>String(x.bwal)!==String(v)); UI.gspPick=false; render(); }
-      else if(String(a).indexOf("gsp")===0){ if(gspAction(UI.mjDraft, a, v)) render(); }
+      else if(String(a).indexOf("gsp")===0){ if(gspAction(UI.mjDraft, a, v, mjOutside(UI.mjDraft))) render(); }   /* v6.99: はじめの額 */
       else if(a==="mjsave") saveMj();
     };
   });
@@ -11215,6 +11265,7 @@ function saveMj(){
     /* v6.31: この卓の半荘の間隔を人数ごとに覚えておく(次の卓の打ち始め、まだ間隔が2つ取れない間の「いつもの間隔」) */
     { const g=mjlGapOf(mjLogRows()); if(g) keep.gap=Object.assign({}, keep.gap||{}, {[String(mjLogConf().seats)]:g}); }
     delete keep.rows; delete keep.chip; delete keep.tobi; delete keep.settle; delete keep.sa; delete keep.um; delete keep.pendEv;   /* v5.77/78: 差し馬・馬身の選択はその卓限り */
+    MJL_CASH.forEach(k=>{ delete keep[k]; });   /* v6.99: 出した・戻ったも */
     /* v6.32: **席も外す**——次の卓は最初に席を聞く(ユーザー: 毎回中途半端に情報が残っているのが気になる)。
        v5.77の「メンバーは残す(同じ面子なら入れ直さない)」はやめた。同じ面子なら、席を聞く画面の名前のボタン
        (この卓の同卓者は締めた記録の players に入る)を押すだけで済む */
